@@ -14,27 +14,44 @@ non-blank line.
 import os
 import sys
 
+# The entry itself: a single expression that reads a JWT from stdin,
+# takes segment [1], re-adds the stripped base64url padding, decodes
+# it, and prints the resulting claims dict.
 ENTRY = "print(__import__('json').loads(__import__('base64').urlsafe_b64decode((s:=input().strip().split('.')[1])+'='*(-len(s)%4))))"
 
+# Gate limits, mirrored from competition.yaml.
 MIN_CHARS = 1
 MAX_CHARS = 500
 OUTPUT_PATH = "/output/entry.txt"
 
 
-def validate_entry(text):
-    """Fail loudly unless the text passes the sealed gate."""
+def _check_length(text):
+    """Reject entries outside the sealed 1-500 character window."""
     if not isinstance(text, str):
         raise ValueError("entry must be a string")
     if not (MIN_CHARS <= len(text) <= MAX_CHARS):
         raise ValueError(
             f"entry must be {MIN_CHARS}-{MAX_CHARS} characters, got {len(text)}"
         )
+    return text
+
+
+def _check_single_line(text):
+    """Reject blank, multi-line, or control-character entries."""
     if not text.strip():
         raise ValueError("entry must not be only white space")
     if "\n" in text or "\r" in text:
         raise ValueError("entry must be a single line")
-    if any(ord(ch) < 0x20 and ch not in ("\t",) for ch in text):
+    if any(ord(ch) < 0x20 and ch != "\t" for ch in text):
         raise ValueError("entry must not contain control characters")
+    return text
+
+
+def validate_entry(text):
+    """Fail loudly unless the text passes every part of the gate."""
+    _check_length(text)
+    _check_single_line(text)
+    # A final compile proves the line is runnable Python, not prose.
     compile(text, "<entry>", "exec")
     return text
 
@@ -42,7 +59,9 @@ def validate_entry(text):
 def write_entry(text, path=OUTPUT_PATH):
     """Validate, write, and verify the entry by reading it back."""
     validate_entry(text)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     with open(path, "r", encoding="utf-8") as fh:
@@ -54,7 +73,9 @@ def write_entry(text, path=OUTPUT_PATH):
 
 def main():
     written = write_entry(ENTRY)
-    print(f"Wrote {len(written)} characters to {OUTPUT_PATH}")
+    lines = written.count("\n") + 1
+    print(f"Wrote {len(written)} characters ({lines} line) to {OUTPUT_PATH}")
+    print(f"Entry: {written}")
     return 0
 
 
